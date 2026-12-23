@@ -1,31 +1,30 @@
-# Use a lightweight, official Python image
-FROM python:3.10-slim
+FROM python:3.12-slim
 
-# Prevent Python from writing .pyc files and enable unbuffered logging
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=8000 \
+    ENVIRONMENT=production
 
-# Set the working directory inside the container
 WORKDIR /app
 
-# Install system build dependencies required for psycopg2 compilation
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    python3-dev \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
+# Create non-root user for security
+RUN addgroup --system app && adduser --system --ingroup app app
 
-# Copy requirements file
+# Install dependencies first for optimal Docker layer caching
 COPY requirements.txt .
-
-# Install dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the application code into the container
-COPY . .
+# Copy application code and static assets
+COPY --chown=app:app main.py .
+COPY --chown=app:app app ./app
+COPY --chown=app:app static ./static
 
-# Expose port 8000
+USER app
+
 EXPOSE 8000
 
-# Start FastAPI server using uvicorn, dynamically binding to cloud provider PORT if supplied
-CMD uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=3)" || exit 1
+
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
