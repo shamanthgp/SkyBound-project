@@ -1,0 +1,17 @@
+{
+  "name": "SkyBound — Flight Search & Booking",
+  "short_name": "SkyBound",
+  "description": "Smart flight search combining transparent fares, cabin amenity scores, interactive seat selection, and calendar sync.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b192c",
+  "theme_color": "#0066cc",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

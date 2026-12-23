@@ -2,16 +2,24 @@ services:
   - type: web
     name: skybound
     runtime: python
+    plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
+      - key: ENVIRONMENT
+        value: production
       - key: SECRET_KEY
         generateValue: true
+      - key: DEMO_MODE
+        value: "true"
+      # Optional: paste a Neon / Supabase / Render Postgres URL for permanent storage
       - key: DATABASE_URL
         sync: false
+      # Optional: configure SMTP to email real OTP codes (and set DEMO_MODE=false)
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT
