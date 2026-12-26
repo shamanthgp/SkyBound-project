@@ -31,6 +31,30 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+def _load_dotenv(path: str | None = None) -> None:
+    """Minimal stdlib .env loader; existing environment variables take precedence."""
+    if path is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                    value = value[1:-1]
+                if key:
+                    os.environ.setdefault(key, value)
+    except OSError as e:
+        print(f"[WARNING] Could not read {path}: {e}")
+
+_load_dotenv()
+
 # NOTE ON PRODUCTION DATABASE SETUP:
 # In Production (Render/Railway): Create a free PostgreSQL database (e.g. on Neon.tech).
 # Copy its connection string (e.g., postgresql://user:pass@host/db) and set it as the
@@ -42,11 +66,14 @@ IS_POSTGRES = DATABASE_URL is not None
 PARAM = "%s" if IS_POSTGRES else "?"
 
 # SMTP Email Configuration
-SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-SMTP_PORT = int(os.environ.get("SMTP_PORT", 587))
-SMTP_USER = os.environ.get("SMTP_USER")
-SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
-SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
+SMTP_HOST = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
+_smtp_port_raw = (os.environ.get("SMTP_PORT") or "").strip()
+SMTP_PORT = int(_smtp_port_raw) if _smtp_port_raw.isdigit() and 1 <= int(_smtp_port_raw) <= 65535 else 587
+SMTP_USER = (os.environ.get("SMTP_USER") or "").strip()
+_smtp_password_raw = (os.environ.get("SMTP_PASSWORD") or "").strip()
+# Google displays App Passwords in 4-char groups separated by spaces
+SMTP_PASSWORD = _smtp_password_raw.replace(" ", "") if "gmail" in SMTP_HOST.lower() else _smtp_password_raw
+SMTP_FROM = (os.environ.get("SMTP_FROM") or "").strip() or SMTP_USER
 
 # ---------------------------------------------------------------------------
 # Auth helpers (stdlib only): salted PBKDF2 password hashes + signed bearer tokens
@@ -139,12 +166,23 @@ The SkyBound Team
         msg.attach(MIMEText(body, 'plain'))
         
         # Timeout prevents a blocked SMTP port from hanging the worker thread
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASSWORD)
-            server.sendmail(SMTP_FROM, to_email, msg.as_string())
+        if SMTP_PORT == 465:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.sendmail(SMTP_FROM, to_email, msg.as_string())
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+                server.starttls()
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.sendmail(SMTP_FROM, to_email, msg.as_string())
         print(f"[SMTP] Verification email sent to {to_email} successfully.")
         return True
+    except smtplib.SMTPAuthenticationError as e:
+        print(
+            f"[SMTP ERROR] Authentication failed for {SMTP_USER}: {e}. "
+            "For Gmail, enable 2-Step Verification and use a 16-character App Password in SMTP_PASSWORD."
+        )
+        return False
     except Exception as e:
         print(f"[SMTP ERROR] Failed to send email to {to_email}: {e}")
         return False
@@ -400,7 +438,13 @@ def signup(user: UserRegister):
 
     # Send after storing, so a slow SMTP server never leaves a code that can't be verified
     emailed = send_otp_email(user.email, user.name, otp)
-    return {"name": user.name, "email": user.email, "emailed": emailed, "message": "Verification email sent."}
+    if emailed:
+        msg = "Verification email sent."
+    elif os.environ.get("RENDER"):
+        msg = "We couldn't send the verification email right now. Please try again later."
+    else:
+        msg = "Verification email could not be sent. Check SMTP settings or server logs."
+    return {"name": user.name, "email": user.email, "emailed": emailed, "message": msg}
 
 @app.post("/api/confirm")
 def confirm(body: OtpConfirm):

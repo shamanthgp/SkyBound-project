@@ -972,13 +972,21 @@ async function handleAuthSubmit(event) {
                 throw new Error(formatApiError(data, "Registration failed"));
             }
             
-            // Show verification simulation modal!
+            // Show verification modal with accurate delivery status
             signupPendingEmail = data.email;
+            const verifySubtitle = document.getElementById('verification-modal-subtitle');
             if (data.emailed === false) {
-                alert("We couldn't send the verification email right now. If this persists, please contact support.");
+                const warnMsg = data.message || "We couldn't send the verification email right now. Please try again later.";
+                alert(warnMsg);
+                if (verifySubtitle) {
+                    verifySubtitle.innerHTML = `Could not email <span id="verification-email-target" class="font-bold text-secondary">${esc(signupPendingEmail)}</span>. ${esc(warnMsg)}`;
+                }
+            } else if (verifySubtitle) {
+                verifySubtitle.innerHTML = `A confirmation email has been sent to <span id="verification-email-target" class="font-bold text-secondary">${esc(signupPendingEmail)}</span>.`;
+            } else {
+                const targetEl = document.getElementById('verification-email-target');
+                if (targetEl) targetEl.innerText = signupPendingEmail;
             }
-
-            document.getElementById('verification-email-target').innerText = signupPendingEmail;
             
             const otpInput = document.getElementById('verification-otp-input');
             if (otpInput) otpInput.value = '';

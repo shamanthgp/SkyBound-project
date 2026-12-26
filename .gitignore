@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+skybound.db
+skybound.db-journal
+skybound.db-wal
+skybound.db-shm
+venv/
+.venv/
+*.log
+*.stackdump
